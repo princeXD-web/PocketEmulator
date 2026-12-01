@@ -67,7 +67,7 @@ jobs:
       - name: Install Buildroot dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential bc bison flex libssl-dev libncurses-dev             rsync cpio unzip file wget git python3
+          sudo apt-get install -y build-essential bc bison flex libssl-dev libncurses-dev             rsync cpio unzip file wget git python3 qemu-system-arm
 
       - name: Build ARM64 guest
         run: |
@@ -82,6 +82,22 @@ jobs:
           make -j"$(nproc)"
           test -s output/images/Image
           test -s output/images/rootfs.ext2
+          # Boot the actual guest under QEMU TCG before publishing it.
+          set +e
+          timeout 45s qemu-system-aarch64 \
+            -machine virt -cpu cortex-a57 -m 512M -nographic -no-reboot \
+            -kernel output/images/Image \
+            -drive file=output/images/rootfs.ext2,if=none,format=raw,id=hd0 \
+            -device virtio-blk-device,drive=hd0 \
+            -append "console=ttyAMA0 root=/dev/vda rw" \
+            > "$RUNNER_TEMP/pocket-qemu-boot.log" 2>&1
+          qemu_status=$?
+          set -e
+          cat "$RUNNER_TEMP/pocket-qemu-boot.log"
+          if ! grep -Eq "Linux version|Run /sbin/init" "$RUNNER_TEMP/pocket-qemu-boot.log"; then
+            echo "Pocket Linux did not reach the Linux kernel boot sequence under QEMU (exit $qemu_status)."
+            exit 1
+          fi
           mkdir -p "$GITHUB_WORKSPACE/dist/PocketLinux"
           cp output/images/Image "$GITHUB_WORKSPACE/dist/PocketLinux/Image"
           cp output/images/rootfs.ext2 "$GITHUB_WORKSPACE/dist/PocketLinux/rootfs.ext2"
