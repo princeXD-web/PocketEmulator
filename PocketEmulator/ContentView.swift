@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import UIKit
 
 struct ContentView: View {
     @State private var guestFiles: [URL] = []
@@ -79,12 +80,21 @@ struct ContentView: View {
                         .tint(.cyan)
 
                         if guestFiles.isEmpty {
-                            ContentUnavailableView(
-                                "No guest files yet",
-                                systemImage: "externaldrive",
-                                description: Text("Import an .iso, .img, .qcow2 or other guest file. Files are copied into Pocket Emulator's private storage.")
-                            )
-                            .padding(.top, 4)
+                            VStack(spacing: 10) {
+                                Image(systemName: "externaldrive")
+                                    .font(.system(size: 30))
+                                    .foregroundStyle(.secondary)
+                                Text("No guest files yet")
+                                    .font(.headline)
+                                Text("Import an .iso, .img, .qcow2 or other guest file. Files are copied into Pocket Emulator's private storage.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 28)
+                            .padding(.horizontal, 20)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
                         } else {
                             VStack(spacing: 0) {
                                 ForEach(guestFiles, id: \.absoluteString) { file in
