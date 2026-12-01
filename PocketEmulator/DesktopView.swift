@@ -50,16 +50,22 @@ struct DesktopView: View {
                         .onChanged { value in
                             let size = display.framebufferSize
                             guard size.width > 0, size.height > 0 else { return }
-                            let x = Int(value.location.x / geometry.size.width * size.width)
-                            let y = Int(value.location.y / geometry.size.height * size.height)
-                            display.sendPointer(x: x, y: y, buttons: 1)
+                            guard let point = framebufferPoint(
+                                at: value.location,
+                                in: geometry.size,
+                                framebuffer: size
+                            ) else { return }
+                            display.sendPointer(x: point.0, y: point.1, buttons: 1)
                         }
                         .onEnded { value in
                             let size = display.framebufferSize
                             guard size.width > 0, size.height > 0 else { return }
-                            let x = Int(value.location.x / geometry.size.width * size.width)
-                            let y = Int(value.location.y / geometry.size.height * size.height)
-                            display.sendPointer(x: x, y: y, buttons: 0)
+                            guard let point = framebufferPoint(
+                                at: value.location,
+                                in: geometry.size,
+                                framebuffer: size
+                            ) else { return }
+                            display.sendPointer(x: point.0, y: point.1, buttons: 0)
                         }
                 )
             }
@@ -86,6 +92,34 @@ struct DesktopView: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    /// Maps touch coordinates through SwiftUI's scaledToFit letterboxing.
+    private func framebufferPoint(
+        at location: CGPoint,
+        in container: CGSize,
+        framebuffer: CGSize
+    ) -> (Int, Int)? {
+        guard container.width > 0, container.height > 0,
+              framebuffer.width > 0, framebuffer.height > 0 else { return nil }
+        let scale = min(
+            container.width / framebuffer.width,
+            container.height / framebuffer.height
+        )
+        let rendered = CGSize(
+            width: framebuffer.width * scale,
+            height: framebuffer.height * scale
+        )
+        let origin = CGPoint(
+            x: (container.width - rendered.width) / 2,
+            y: (container.height - rendered.height) / 2
+        )
+        let x = min(max(location.x - origin.x, 0), rendered.width)
+        let y = min(max(location.y - origin.y, 0), rendered.height)
+        return (
+            Int(x / rendered.width * framebuffer.width),
+            Int(y / rendered.height * framebuffer.height)
+        )
     }
 
     private func sendText() {
