@@ -27,10 +27,10 @@ final class QEMURuntime: ObservableObject {
 
             guard let diskURL = Bundle.main.url(
                 forResource: "rootfs",
-                withExtension: "ext2",
+                withExtension: "ext4",
                 subdirectory: "PocketLinux"
             ) else {
-                throw RuntimeError.missingResource("Pocket Linux root filesystem (rootfs.ext2)")
+                throw RuntimeError.missingResource("Pocket Linux root filesystem (rootfs.ext4)")
             }
 
             let qemuURL = Bundle.main.bundleURL
