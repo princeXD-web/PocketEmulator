@@ -54,19 +54,19 @@ jobs:
           make olddefconfig
           make -j"$(nproc)"
           test -s output/images/Image
-          test -s output/images/rootfs.ext2
+          test -s output/images/rootfs.ext4
           grep -q "CONFIG_DRM_VIRTIO_GPU=y" output/build/linux-*/.config
           grep -q "CONFIG_VIRTIO_INPUT=y" output/build/linux-*/.config
           mkdir -p "$GITHUB_WORKSPACE/dist/PocketLinux"
           cp output/images/Image "$GITHUB_WORKSPACE/dist/PocketLinux/Image"
-          cp output/images/rootfs.ext2 "$GITHUB_WORKSPACE/dist/PocketLinux/rootfs.ext2"
+          cp output/images/rootfs.ext4 "$GITHUB_WORKSPACE/dist/PocketLinux/rootfs.ext4"
           cat > "$GITHUB_WORKSPACE/dist/PocketLinux/README.txt" <<'EOF'
           Pocket Linux 0.1 — AArch64 QEMU guest
           Machine: QEMU virt
           CPU: cortex-a57
           RAM: 512 MiB
           Kernel: Image
-          Root filesystem: rootfs.ext2 (virtio block device /dev/vda)
+          Root filesystem: rootfs.ext4 (virtio block device /dev/vda)
           Console: ttyAMA0
           This is a minimal console guest, not a bootable ISO.
           EOF
@@ -77,7 +77,7 @@ jobs:
           timeout 25s qemu-system-aarch64 \
             -machine virt -cpu cortex-a57 -smp 2 -m 512M \
             -kernel dist/PocketLinux/Image \
-            -drive if=none,file=dist/PocketLinux/rootfs.ext2,format=raw,id=pocketdisk \
+            -drive if=none,file=dist/PocketLinux/rootfs.ext4,format=raw,id=pocketdisk \
             -device virtio-blk-device,drive=pocketdisk \
             -append "console=ttyAMA0 root=/dev/vda rw rootwait" \
             -display none -monitor none -serial stdio -no-reboot \
@@ -122,7 +122,7 @@ jobs:
           mkdir -p PocketEmulator/Resources
           tar -xzf "$RUNNER_TEMP/pocket-linux/PocketLinux-ARM64.tar.gz" -C PocketEmulator/Resources
           test -s PocketEmulator/Resources/PocketLinux/Image
-          test -s PocketEmulator/Resources/PocketLinux/rootfs.ext2
+          test -s PocketEmulator/Resources/PocketLinux/rootfs.ext4
 
       - name: Download QEMU iOS TCI runtime distribution
         run: |
