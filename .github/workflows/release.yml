@@ -14,17 +14,17 @@ concurrency:
 
 jobs:
   build-linux:
-    name: Build Pocket Linux ARM64 guest
-    runs-on: ubuntu-latest
+    name: Build and boot-test Pocket Linux ARM64
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Buildroot dependencies
+      - name: Install Buildroot and QEMU test dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential bc bison flex libssl-dev libncurses-dev libelf-dev \
-            rsync cpio unzip file wget git python3
+            rsync cpio unzip file wget git python3 qemu-system-arm
 
       - name: Build Pocket Linux
         run: |
@@ -45,12 +45,36 @@ jobs:
           cat > "$GITHUB_WORKSPACE/dist/PocketLinux/README.txt" <<'EOF'
           Pocket Linux 0.1 — AArch64 QEMU guest
           Machine: QEMU virt
+          CPU: cortex-a57
+          RAM: 512 MiB
           Kernel: Image
           Root filesystem: rootfs.ext2 (virtio block device /dev/vda)
           Console: ttyAMA0
           This is a minimal console guest, not a bootable ISO.
           EOF
-          cd "$GITHUB_WORKSPACE/dist"
+
+      - name: Boot-test guest under QEMU
+        run: |
+          set +e
+          timeout 25s qemu-system-aarch64 \
+            -machine virt -cpu cortex-a57 -smp 2 -m 512M \
+            -kernel dist/PocketLinux/Image \
+            -drive if=none,file=dist/PocketLinux/rootfs.ext2,format=raw,id=pocketdisk \
+            -device virtio-blk-device,drive=pocketdisk \
+            -append "console=ttyAMA0 root=/dev/vda rw" \
+            -display none -monitor none -serial stdio -no-reboot \
+            > "$RUNNER_TEMP/pocket-linux-boot.log" 2>&1
+          set -e
+          if ! grep -q "Linux version" "$RUNNER_TEMP/pocket-linux-boot.log"; then
+            cat "$RUNNER_TEMP/pocket-linux-boot.log"
+            echo "Pocket Linux did not reach the Linux kernel boot banner."
+            exit 1
+          fi
+          echo "Pocket Linux kernel boot banner verified."
+
+      - name: Package Pocket Linux guest
+        run: |
+          cd dist
           tar -czf "$GITHUB_WORKSPACE/PocketLinux-ARM64.tar.gz" PocketLinux
 
       - name: Upload Pocket Linux guest
@@ -62,9 +86,9 @@ jobs:
           retention-days: 14
 
   build-ios:
-    name: Build Pocket Emulator unsigned iPad IPA
+    name: Build native SwiftUI app with QEMU TCI
     needs: [build-linux]
-    runs-on: macos-26
+    runs-on: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -82,14 +106,14 @@ jobs:
           test -s PocketEmulator/Resources/PocketLinux/Image
           test -s PocketEmulator/Resources/PocketLinux/rootfs.ext2
 
-      - name: Download QEMU iOS TCI engine
+      - name: Download QEMU iOS TCI runtime distribution
         run: |
           set -euo pipefail
           curl --fail --location --retry 3 \
             "https://github.com/utmapp/UTM/releases/download/v5.0.9-2/UTM-SE.ipa" \
-            --output "$RUNNER_TEMP/qemu-ios-tci.ipa"
+            --output "$RUNNER_TEMP/qemu-ios-tci-distribution.ipa"
           Scripts/collect-qemu-frameworks.sh \
-            "$RUNNER_TEMP/qemu-ios-tci.ipa" \
+            "$RUNNER_TEMP/qemu-ios-tci-distribution.ipa" \
             "$RUNNER_TEMP/PocketEmulatorFrameworks"
 
       - name: Install XcodeGen
@@ -98,7 +122,7 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Build unsigned iOS application
+      - name: Build unsigned native iPad app
         run: |
           xcodebuild \
             -project PocketEmulator.xcodeproj \
@@ -111,13 +135,17 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             build
 
-      - name: Embed QEMU engine frameworks
+      - name: Embed QEMU ARM64 framework and dependencies
         run: |
           APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/Pocket Emulator.app"
           test -d "$APP"
           mkdir -p "$APP/Frameworks"
           ditto "$RUNNER_TEMP/PocketEmulatorFrameworks/." "$APP/Frameworks/"
-          test -x "$APP/Frameworks/qemu-aarch64-softmmu.framework/qemu-aarch64-softmmu"
+          QEMU="$APP/Frameworks/qemu-aarch64-softmmu.framework/qemu-aarch64-softmmu"
+          test -x "$QEMU"
+          nm -g "$QEMU" | grep -q '_qemu_init'
+          nm -g "$QEMU" | grep -q '_qemu_main_loop'
+          nm -g "$QEMU" | grep -q '_qemu_cleanup'
 
       - name: Package unsigned IPA
         run: |
@@ -139,7 +167,7 @@ jobs:
   publish-release:
     name: Publish rolling release
     needs: [build-linux, build-ios]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Download IPA
         uses: actions/download-artifact@v4
@@ -162,11 +190,11 @@ jobs:
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
               --title "Pocket Emulator — Latest" \
-              --notes "Rolling build from main. Assets are replaced after each successful build."
+              --notes "Rolling QEMU TCI build from main. Assets are replaced after each successful build."
           fi
           gh release edit "$TAG" \
             --title "Pocket Emulator — Latest" \
-            --notes "Latest successful main build. Unsigned IPA and Pocket Linux ARM64 guest bundle." \
+            --notes "Latest successful main build. Native unsigned SwiftUI IPA with QEMU TCI runtime and Pocket Linux ARM64 guest." \
             --target "$GITHUB_SHA"
           gh release upload "$TAG" \
             dist/PocketEmulator.ipa \
