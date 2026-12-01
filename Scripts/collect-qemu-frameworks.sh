@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
-IPA_PATH="${1:?Usage: collect-qemu-frameworks.sh UTM-SE.ipa destination-frameworks}"
-DESTINATION="${2:?Usage: collect-qemu-frameworks.sh UTM-SE.ipa destination-frameworks}"
+IPA_PATH="${1:?Usage: collect-qemu-frameworks.sh QEMU-iOS-TCI-distribution.ipa destination-frameworks}"
+DESTINATION="${2:?Usage: collect-qemu-frameworks.sh QEMU-iOS-TCI-distribution.ipa destination-frameworks}"
 ARCHIVE_FRAMEWORKS="Payload/UTM SE.app/Frameworks"
 TEMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEMP_DIR"' EXIT
@@ -18,12 +18,12 @@ while (("${#QUEUE[@]}" > 0)); do
     [[ -n "${SEEN[$FRAMEWORK]:-}" ]] && continue
     SEEN["$FRAMEWORK"]=1
 
-    echo "Collecting QEMU dependency: $FRAMEWORK"
+    echo "Collecting QEMU runtime dependency: $FRAMEWORK"
     unzip -oq "$IPA_PATH" "$ARCHIVE_FRAMEWORKS/$FRAMEWORK/*" -d "$TEMP_DIR"
 
     SOURCE_FRAMEWORK="$TEMP_DIR/$ARCHIVE_FRAMEWORKS/$FRAMEWORK"
     [[ -d "$SOURCE_FRAMEWORK" ]] || {
-        echo "Missing framework inside QEMU runtime: $FRAMEWORK" >&2
+        echo "Missing QEMU framework: $FRAMEWORK" >&2
         exit 1
     }
 
@@ -38,11 +38,8 @@ while (("${#QUEUE[@]}" > 0)); do
         [[ "$DEPENDENCY" == @rpath/* ]] || continue
         RELATIVE_PATH="${DEPENDENCY#@rpath/}"
         DEPENDENCY_NAME="${RELATIVE_PATH%%/*}"
-
-        if [[ "$DEPENDENCY_NAME" == *.framework ]]; then
-            if [[ -z "${SEEN[$DEPENDENCY_NAME]:-}" ]]; then
-                QUEUE+=("$DEPENDENCY_NAME")
-            fi
+        if [[ "$DEPENDENCY_NAME" == *.framework && -z "${SEEN[$DEPENDENCY_NAME]:-}" ]]; then
+            QUEUE+=("$DEPENDENCY_NAME")
         fi
     done < <(otool -L "$BINARY" | awk 'NR > 1 { gsub(/^[[:space:]]+/, ""); print $1 }')
 
@@ -51,5 +48,9 @@ while (("${#QUEUE[@]}" > 0)); do
     fi
 done
 
-test -x "$DESTINATION/qemu-aarch64-softmmu.framework/qemu-aarch64-softmmu"
-echo "QEMU ARM64 TCI framework and its linked framework dependencies were collected."
+QEMU_BINARY="$DESTINATION/qemu-aarch64-softmmu.framework/qemu-aarch64-softmmu"
+test -x "$QEMU_BINARY"
+nm -g "$QEMU_BINARY" | grep -q '_qemu_init'
+nm -g "$QEMU_BINARY" | grep -q '_qemu_main_loop'
+nm -g "$QEMU_BINARY" | grep -q '_qemu_cleanup'
+echo "QEMU ARM64 TCI runtime and dependencies verified."
