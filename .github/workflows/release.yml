@@ -188,7 +188,7 @@ jobs:
         run: |
           TAG="pocket-latest"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release delete "$TAG" --yes
+            gh release delete "$TAG" --yes --cleanup-tag
           fi
           gh release create "$TAG" \
             dist/PocketEmulator.ipa \
