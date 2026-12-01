@@ -42,14 +42,14 @@ struct ContentView: View {
                         Button {
                             runtime.bootPocketLinux()
                         } label: {
-                            Label("Boot Pocket Linux", systemImage: "play.fill")
+                            Label(runtime.hasStarted ? "Restart app to boot again" : "Boot Pocket Linux", systemImage: runtime.hasStarted ? "arrow.clockwise" : "play.fill")
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 15)
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.cyan)
-                        .disabled(runtime.isRunning)
+                        .disabled(runtime.isRunning || runtime.hasStarted)
 
                         Button {
                             runtime.stop()
@@ -128,7 +128,7 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 7) {
                         Text("About this build")
                             .font(.headline)
-                        Text("Pocket Emulator calls the QEMU ARM64 system emulator directly. It boots the bundled Pocket Linux kernel and ext2 disk image. The initial display is a serial terminal; a graphical framebuffer is a later runtime milestone.")
+                        Text("Pocket Emulator embeds the QEMU ARM64 TCI system-emulation engine directly in the app process. It boots the bundled Pocket Linux kernel and ext2 disk image. The first release provides a serial terminal; graphical framebuffer output is a later milestone. QEMU currently supports one VM launch per app session, so restart the app before booting again.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
