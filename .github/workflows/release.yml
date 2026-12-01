@@ -81,10 +81,10 @@ jobs:
           make olddefconfig
           make -j"$(nproc)"
           test -s output/images/Image
-          test -s output/images/rootfs.ext2
+          test -s output/images/rootfs.ext4
           mkdir -p "$GITHUB_WORKSPACE/dist/PocketLinux"
           cp output/images/Image "$GITHUB_WORKSPACE/dist/PocketLinux/Image"
-          cp output/images/rootfs.ext2 "$GITHUB_WORKSPACE/dist/PocketLinux/rootfs.ext2"
+          cp output/images/rootfs.ext4 "$GITHUB_WORKSPACE/dist/PocketLinux/rootfs.ext4"
           cat > "$GITHUB_WORKSPACE/dist/PocketLinux/README.txt" <<'EOF'
           Pocket Linux 0.1 — AArch64 QEMU guest
 
