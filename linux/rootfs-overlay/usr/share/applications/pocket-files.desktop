@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=File Manager
+Comment=Browse files with Midnight Commander
+Exec=xterm -e mc
+Icon=system-file-manager
+Terminal=false
+Categories=System;FileManager;

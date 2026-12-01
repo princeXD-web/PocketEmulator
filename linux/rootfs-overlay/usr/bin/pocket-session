@@ -1,0 +1,14 @@
+#!/bin/sh
+export DISPLAY=:0
+export XDG_DATA_DIRS=/usr/share:/usr/local/share
+
+xsetroot -solid "#172033"
+
+matchbox-window-manager -use_titlebar yes &
+matchbox-panel &
+matchbox-desktop &
+
+sleep 2
+xterm -geometry 100x28+30+45 -title "Pocket Linux Terminal" &
+
+wait

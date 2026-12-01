@@ -1,0 +1,25 @@
+#!/bin/sh
+
+case "$1" in
+    start)
+        if [ -x /usr/bin/startx ] && [ -x /usr/bin/pocket-session ]; then
+            /usr/bin/startx /usr/bin/pocket-session -- :0 vt1 -nolisten tcp \
+                >/var/log/pocket-desktop.log 2>&1 &
+        fi
+        ;;
+    stop)
+        killall Xorg 2>/dev/null || true
+        killall matchbox-window-manager 2>/dev/null || true
+        ;;
+    restart)
+        "$0" stop
+        sleep 1
+        "$0" start
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart}"
+        exit 1
+        ;;
+esac
+
+exit 0
