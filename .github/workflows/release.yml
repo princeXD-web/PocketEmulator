@@ -15,7 +15,7 @@ concurrency:
 jobs:
   build-ios:
     name: Build unsigned iPad IPA
-    runs-on: macos-15
+    runs-on: macos-14
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -59,7 +59,7 @@ jobs:
 
   build-linux:
     name: Build Pocket Linux ARM64 guest
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -81,16 +81,16 @@ jobs:
           make olddefconfig
           make -j"$(nproc)"
           test -s output/images/Image
-          test -s output/images/rootfs.ext4
+          test -s output/images/rootfs.ext2
           mkdir -p "$GITHUB_WORKSPACE/dist/PocketLinux"
           cp output/images/Image "$GITHUB_WORKSPACE/dist/PocketLinux/Image"
-          cp output/images/rootfs.ext4 "$GITHUB_WORKSPACE/dist/PocketLinux/rootfs.ext4"
+          cp output/images/rootfs.ext2 "$GITHUB_WORKSPACE/dist/PocketLinux/rootfs.ext2"
           cat > "$GITHUB_WORKSPACE/dist/PocketLinux/README.txt" <<'EOF'
           Pocket Linux 0.1 — AArch64 QEMU guest
 
           Machine: QEMU virt
           Kernel: Image
-          Root filesystem: rootfs.ext4 (attach as a virtual block device)
+          Root filesystem: rootfs.ext2 (attach as a virtual block device)
 
           This is a kernel + rootfs guest bundle, not a bootable ISO.
           It requires an AArch64 QEMU runtime configured for the virt machine.
