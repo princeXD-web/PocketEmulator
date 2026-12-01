@@ -2,6 +2,7 @@
 
 case "$1" in
     start)
+        echo "Pocket Linux graphical desktop startup requested" > /dev/ttyAMA0 2>/dev/null || true
         if [ -x /usr/bin/startx ] && [ -x /usr/bin/pocket-session ]; then
             /usr/bin/startx /usr/bin/pocket-session -- :0 vt1 -nolisten tcp \
                 >/var/log/pocket-desktop.log 2>&1 &
