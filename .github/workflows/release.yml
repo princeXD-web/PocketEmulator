@@ -35,10 +35,28 @@ jobs:
           cp -R "$GITHUB_WORKSPACE/linux/rootfs-overlay/." board/pocket/rootfs-overlay/
           sed -i '/^BR2_ROOTFS_OVERLAY=/d' .config
           echo 'BR2_ROOTFS_OVERLAY="board/pocket/rootfs-overlay"' >> .config
+          cat >> .config <<EOF
+          BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_EUDEV=y
+          BR2_PACKAGE_XORG7=y
+          BR2_PACKAGE_XSERVER_XORG_SERVER=y
+          BR2_PACKAGE_XSERVER_XORG_SERVER_MODULAR=y
+          BR2_PACKAGE_XAPP_XINIT=y
+          BR2_PACKAGE_XDRIVER_XF86_INPUT_EVDEV=y
+          BR2_PACKAGE_MATCHBOX=y
+          BR2_PACKAGE_MATCHBOX_DESKTOP=y
+          BR2_PACKAGE_MATCHBOX_PANEL=y
+          BR2_PACKAGE_XTERM=y
+          BR2_PACKAGE_XAPP_XCLOCK=y
+          BR2_PACKAGE_XAPP_XCALC=y
+          BR2_PACKAGE_MC=y
+          BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$GITHUB_WORKSPACE/linux/desktop.fragment"
+          EOF
           make olddefconfig
           make -j"$(nproc)"
           test -s output/images/Image
           test -s output/images/rootfs.ext2
+          grep -q "CONFIG_DRM_VIRTIO_GPU=y" output/build/linux-*/.config
+          grep -q "CONFIG_VIRTIO_INPUT=y" output/build/linux-*/.config
           mkdir -p "$GITHUB_WORKSPACE/dist/PocketLinux"
           cp output/images/Image "$GITHUB_WORKSPACE/dist/PocketLinux/Image"
           cp output/images/rootfs.ext2 "$GITHUB_WORKSPACE/dist/PocketLinux/rootfs.ext2"
