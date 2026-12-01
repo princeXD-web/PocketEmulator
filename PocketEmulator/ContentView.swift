@@ -126,14 +126,29 @@ struct ContentView: View {
 
                     VStack(alignment: .leading, spacing: 8) {
                         sectionTitle("Runtime status", subtitle: "What this build can currently do")
-                        HStack {
-                            Circle().fill(.orange).frame(width: 8, height: 8)
-                            Text("VM engine integration pending")
-                                .font(.subheadline.weight(.medium))
-                            Spacer()
-                            Text("v0.1")
-                                .font(.caption.monospaced())
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Circle().fill(.green).frame(width: 8, height: 8)
+                                Text("QEMU guest target configured")
+                                    .font(.subheadline.weight(.medium))
+                                Spacer()
+                                Text("v0.1")
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
+                            Divider()
+                            Text("QEMU system target")
+                                .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
+                            Text("qemu-system-aarch64")
+                                .font(.system(.caption, design: .monospaced))
+                            Text("-machine virt  -cpu cortex-a57  -m 512M")
+                                .font(.system(.caption2, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                            Text("Linux guest is built for this QEMU profile. The iPad app still needs the embedded QEMU/TCI runtime and display bridge before it can start a VM locally.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(15)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
