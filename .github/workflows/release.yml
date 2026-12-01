@@ -61,7 +61,7 @@ jobs:
             -kernel dist/PocketLinux/Image \
             -drive if=none,file=dist/PocketLinux/rootfs.ext2,format=raw,id=pocketdisk \
             -device virtio-blk-device,drive=pocketdisk \
-            -append "console=ttyAMA0 root=/dev/vda rw" \
+            -append "console=ttyAMA0 root=/dev/vda rw rootwait" \
             -display none -monitor none -serial stdio -no-reboot \
             > "$RUNNER_TEMP/pocket-linux-boot.log" 2>&1
           set -e
