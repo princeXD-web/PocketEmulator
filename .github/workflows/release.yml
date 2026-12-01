@@ -8,14 +8,11 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: pocket-release
-  cancel-in-progress: false
-
 jobs:
   build-ios:
     name: Build unsigned iPad IPA
     runs-on: macos-14
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -60,17 +57,20 @@ jobs:
   build-linux:
     name: Build Pocket Linux ARM64 guest
     runs-on: ubuntu-22.04
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Install Buildroot dependencies
         run: |
+          set -euxo pipefail
           sudo apt-get update
           sudo apt-get install -y build-essential bc bison flex libssl-dev libncurses-dev             rsync cpio unzip file wget git python3 qemu-system-arm
 
       - name: Build ARM64 guest
         run: |
+          set -euxo pipefail
           git clone --depth 1 https://github.com/buildroot/buildroot.git "$RUNNER_TEMP/buildroot"
           cd "$RUNNER_TEMP/buildroot"
           make qemu_aarch64_virt_defconfig
@@ -79,7 +79,7 @@ jobs:
           sed -i '/^BR2_ROOTFS_OVERLAY=/d' .config
           echo 'BR2_ROOTFS_OVERLAY="board/pocket/rootfs-overlay"' >> .config
           make olddefconfig
-          make -j"$(nproc)"
+          make -j2
           test -s output/images/Image
           test -s output/images/rootfs.ext2
           # Boot the actual guest under QEMU TCG before publishing it.
