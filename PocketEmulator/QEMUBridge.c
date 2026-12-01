@@ -34,6 +34,13 @@ static PocketQEMUState *gState = NULL;
 static pthread_mutex_t gStateMutex = PTHREAD_MUTEX_INITIALIZER;
 static int gHasStarted = 0;
 
+static char *copyString(const char *value) {
+    size_t length = strlen(value) + 1;
+    char *copy = malloc(length);
+    if (copy) memcpy(copy, value, length);
+    return copy;
+}
+
 static void freeArguments(char **argv, int argc) {
     if (!argv) return;
     for (int i = 0; i < argc; i++) free(argv[i]);
@@ -130,7 +137,7 @@ int PEQEMUStart(const char *qemuExecutablePath,
     }
 
     for (int i = 0; i < argc; i++) {
-        state->argv[i] = strdup(argv[i]);
+        state->argv[i] = copyString(argv[i]);
         if (!state->argv[i]) {
             freeArguments(state->argv, state->argc);
             close(serialSockets[0]); close(serialSockets[1]);
@@ -153,7 +160,7 @@ int PEQEMUStart(const char *qemuExecutablePath,
         "-monitor", "chardev:pocketmonitor"
     };
     for (int i = 0; i < extraCount; i++) {
-        state->argv[argc + i] = strdup(extraArgs[i]);
+        state->argv[argc + i] = copyString(extraArgs[i]);
         if (!state->argv[argc + i]) {
             freeArguments(state->argv, state->argc);
             close(serialSockets[0]); close(serialSockets[1]);
