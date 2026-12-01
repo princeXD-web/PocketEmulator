@@ -12,45 +12,55 @@ QUEUE=("qemu-aarch64-softmmu.framework")
 declare -A SEEN
 
 while (("${#QUEUE[@]}" > 0)); do
-    FRAMEWORK="${QUEUE[0]}"
+    DEPENDENCY="${QUEUE[0]}"
     QUEUE=("${QUEUE[@]:1}")
 
-    [[ -n "${SEEN[$FRAMEWORK]:-}" ]] && continue
-    SEEN["$FRAMEWORK"]=1
+    [[ -n "${SEEN[$DEPENDENCY]:-}" ]] && continue
+    SEEN["$DEPENDENCY"]=1
 
-    echo "Collecting QEMU runtime dependency: $FRAMEWORK"
-    unzip -oq "$IPA_PATH" "$ARCHIVE_FRAMEWORKS/$FRAMEWORK/*" -d "$TEMP_DIR"
+    case "$DEPENDENCY" in
+        *.framework)
+            unzip -oq "$IPA_PATH" "$ARCHIVE_FRAMEWORKS/$DEPENDENCY/*" -d "$TEMP_DIR"
+            SOURCE="$TEMP_DIR/$ARCHIVE_FRAMEWORKS/$DEPENDENCY"
+            [[ -d "$SOURCE" ]] || { echo "Missing QEMU framework: $DEPENDENCY" >&2; exit 1; }
+            EXECUTABLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$SOURCE/Info.plist")"
+            BINARY="$SOURCE/$EXECUTABLE"
+            DEST="$DESTINATION/$DEPENDENCY"
+            ;;
+        *.dylib)
+            unzip -oq "$IPA_PATH" "$ARCHIVE_FRAMEWORKS/$DEPENDENCY" -d "$TEMP_DIR"
+            SOURCE="$TEMP_DIR/$ARCHIVE_FRAMEWORKS/$DEPENDENCY"
+            [[ -f "$SOURCE" ]] || { echo "Missing QEMU dependency: $DEPENDENCY" >&2; exit 1; }
+            BINARY="$SOURCE"
+            DEST="$DESTINATION/$DEPENDENCY"
+            ;;
+        *)
+            continue
+            ;;
+    esac
 
-    SOURCE_FRAMEWORK="$TEMP_DIR/$ARCHIVE_FRAMEWORKS/$FRAMEWORK"
-    [[ -d "$SOURCE_FRAMEWORK" ]] || {
-        echo "Missing QEMU framework: $FRAMEWORK" >&2
-        exit 1
-    }
+    [[ -f "$BINARY" ]] || { echo "Missing executable for $DEPENDENCY: $BINARY" >&2; exit 1; }
 
-    EXECUTABLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$SOURCE_FRAMEWORK/Info.plist")"
-    BINARY="$SOURCE_FRAMEWORK/$EXECUTABLE"
-    [[ -f "$BINARY" ]] || {
-        echo "Missing framework executable: $BINARY" >&2
-        exit 1
-    }
-
-    while IFS= read -r DEPENDENCY; do
-        [[ "$DEPENDENCY" == @rpath/* ]] || continue
-        RELATIVE_PATH="${DEPENDENCY#@rpath/}"
-        DEPENDENCY_NAME="${RELATIVE_PATH%%/*}"
-        if [[ "$DEPENDENCY_NAME" == *.framework && -z "${SEEN[$DEPENDENCY_NAME]:-}" ]]; then
-            QUEUE+=("$DEPENDENCY_NAME")
-        fi
+    while IFS= read -r LINKED; do
+        [[ "$LINKED" == @rpath/* ]] || continue
+        RELATIVE="${LINKED#@rpath/}"
+        NAME="${RELATIVE%%/*}"
+        case "$NAME" in
+            *.framework|*.dylib)
+                if [[ -z "${SEEN[$NAME]:-}" ]]; then QUEUE+=("$NAME"); fi
+                ;;
+        esac
     done < <(otool -L "$BINARY" | awk 'NR > 1 { gsub(/^[[:space:]]+/, ""); print $1 }')
 
-    if [[ ! -d "$DESTINATION/$FRAMEWORK" ]]; then
-        ditto "$SOURCE_FRAMEWORK" "$DESTINATION/$FRAMEWORK"
+    if [[ ! -e "$DEST" ]]; then
+        ditto "$SOURCE" "$DEST"
     fi
 done
 
 QEMU_BINARY="$DESTINATION/qemu-aarch64-softmmu.framework/qemu-aarch64-softmmu"
 test -x "$QEMU_BINARY"
-nm -g "$QEMU_BINARY" | grep -q '_qemu_init'
-nm -g "$QEMU_BINARY" | grep -q '_qemu_main_loop'
-nm -g "$QEMU_BINARY" | grep -q '_qemu_cleanup'
-echo "QEMU ARM64 TCI runtime and dependencies verified."
+nm -g "$QEMU_BINARY" > "$TEMP_DIR/qemu-symbols.txt"
+grep -q '_qemu_init' "$TEMP_DIR/qemu-symbols.txt"
+grep -q '_qemu_main_loop' "$TEMP_DIR/qemu-symbols.txt"
+grep -q '_qemu_cleanup' "$TEMP_DIR/qemu-symbols.txt"
+echo "QEMU ARM64 TCI runtime, exported entry points and linked dependencies verified."
