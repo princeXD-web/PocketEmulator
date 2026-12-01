@@ -18,10 +18,18 @@ final class VNCClient: ObservableObject {
     private var height = 0
     private var pixels = [UInt8]()
     private var connected = false
+    private var retryCount = 0
 
     func connect() {
-        disconnect()
+        retryCount = 0
+        connected = false
+        connection?.cancel()
+        connection = nil
         input.removeAll(keepingCapacity: true)
+        openConnection()
+    }
+
+    private func openConnection() {
         setStatus("Connecting to Pocket Linux display…")
         guard let port = NWEndpoint.Port(rawValue: 5900) else {
             setStatus("Invalid local display port")
@@ -39,7 +47,7 @@ final class VNCClient: ObservableObject {
                     self.negotiateVersion(data)
                 }
             case .failed(let error):
-                self.fail("Display connection failed: \(error.localizedDescription)")
+                self.retryConnection("Waiting for Linux desktop… \(error.localizedDescription)")
             case .cancelled:
                 break
             default:
@@ -50,10 +58,27 @@ final class VNCClient: ObservableObject {
     }
 
     func disconnect() {
+        retryCount = 100
         connected = false
         connection?.cancel()
         connection = nil
         setStatus("Display disconnected")
+    }
+
+    private func retryConnection(_ message: String) {
+        connected = false
+        connection?.cancel()
+        connection = nil
+        guard retryCount < 20 else {
+            fail("Could not connect to the Linux desktop. Check that the guest X session started.")
+            return
+        }
+        retryCount += 1
+        setStatus(message)
+        queue.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, self.retryCount < 20 else { return }
+            self.openConnection()
+        }
     }
 
     func sendPointer(x: Int, y: Int, buttons: UInt8) {
@@ -142,10 +167,11 @@ final class VNCClient: ObservableObject {
     private func configurePixelFormat() {
         // 32-bit little-endian true-colour; BGRA byte layout.
         send(Data([0, 0, 0, 0, 32, 24, 0, 1,
-                   0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0]))
+                   0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0]))
         // Raw rectangles only. This keeps the decoder small and predictable.
         send(Data([2, 0, 0, 1, 0, 0, 0, 0]))
         connected = true
+        retryCount = 0
         setStatus("Linux desktop connected")
         requestUpdate(incremental: false)
         readServerMessage()
