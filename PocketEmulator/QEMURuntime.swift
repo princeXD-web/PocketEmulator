@@ -70,6 +70,9 @@ final class QEMURuntime: ObservableObject {
 
             var newSerialFD: Int32 = -1
             var newMonitorFD: Int32 = -1
+            // QEMU's iOS TCI runtime is single-instance per app process. Mark the
+            // attempt before entering QEMU so a partial initialization is never retried unsafely.
+            hasStarted = true
             let result = qemuURL.path.withCString { qemuPath in
                 PEQEMUStart(qemuPath, Int32(cArguments.count), argv, &newSerialFD, &newMonitorFD)
             }
@@ -80,7 +83,6 @@ final class QEMURuntime: ObservableObject {
 
             serialFD = newSerialFD
             monitorFD = newMonitorFD
-            hasStarted = true
             isRunning = true
             lastError = nil
             appendConsole("[Pocket Emulator] QEMU started in-process using the TCI interpreter.\n")
