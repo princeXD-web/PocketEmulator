@@ -90,7 +90,7 @@ jobs:
 
           Machine: QEMU virt
           Kernel: Image
-          Root filesystem: rootfs.ext2 (attach as a virtual block device)
+          Root filesystem: rootfs.ext4 (attach as a virtual block device)
 
           This is a kernel + rootfs guest bundle, not a bootable ISO.
           It requires an AArch64 QEMU runtime configured for the virt machine.
