@@ -4,6 +4,9 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#if defined(__APPLE__)
+#include <pthread/qos.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,6 +52,9 @@ static void freeArguments(char **argv, int argc) {
 
 static void *runQEMU(void *opaque) {
     PocketQEMUState *state = (PocketQEMUState *)opaque;
+#if defined(__APPLE__)
+    (void)pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#endif
     int result = state->qemuInit(
         state->argc,
         (const char *const *)state->argv,
