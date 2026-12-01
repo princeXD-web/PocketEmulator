@@ -1,12 +1,25 @@
-# Pocket Linux guest
+# Pocket Linux graphical guest
 
 Pocket Linux is the dedicated ARM64 guest distribution for Pocket Emulator.
 
-CI builds Buildroot's `qemu_aarch64_virt_defconfig` with the tracked root filesystem overlay. The release artifact contains:
-- `Image`: Linux AArch64 kernel image.
-- `rootfs.ext2`: root filesystem disk.
-- `README.txt`: boot configuration notes.
+## Desktop stack
 
-The bundle is configured for QEMU's AArch64 `virt` machine. Pocket Emulator supplies the kernel with `-kernel`, attaches the root filesystem as a virtio block device, and connects serial output to its native console.
+- X.Org modular server with the built-in modesetting driver.
+- Matchbox window manager, desktop launcher and panel.
+- XTerm terminal, XCalc calculator, XClock and Midnight Commander file manager.
+- eudev plus evdev input for QEMU virtio keyboard and mouse devices.
+- Virtio-GPU DRM framebuffer output.
 
-This is a minimal console-first Linux guest, not yet a graphical desktop distribution.
+## QEMU display contract
+
+- Machine: `virt`
+- Display adapter: `virtio-gpu-pci`
+- Input: `virtio-keyboard-pci` and `virtio-mouse-pci`
+- QEMU VNC server: loopback TCP port 5900 only
+- Guest kernel: `Image`
+- Root disk: `rootfs.ext2`
+- Serial console: `ttyAMA0`
+
+The iPad app connects to QEMU's local VNC server and displays the guest framebuffer in SwiftUI. Touch gestures are translated to RFB pointer events; typed text is sent as RFB key events.
+
+The desktop is intentionally lightweight. It is an X11 desktop session, not a full GNOME/KDE distribution, and it uses software rendering unless a compatible virtual GPU acceleration path is added later.
