@@ -1,34 +1,37 @@
 # Pocket Emulator
 
-Pocket Emulator is a native SwiftUI iPad application that runs the dedicated Pocket Linux ARM64 guest using the QEMU system emulator directly.
+Pocket Emulator is a native SwiftUI iPad application running a dedicated Pocket Linux ARM64 virtual machine through the QEMU system emulator.
 
-## What is included
+## Included
 
-- Native SwiftUI iPad interface (no web app).
-- QEMU ARM64 system-emulation engine using the TCG interpreter (TCI) for iPadOS.
-- In-process QEMU execution on a dedicated pthread; iOS does not permit launching arbitrary child processes for this workload.
-- Bundled Pocket Linux kernel and ext2 root filesystem.
-- Interactive serial console and QEMU monitor shutdown.
-- GitHub Actions builds an unsigned IPA and the guest bundle, then updates the rolling `pocket-latest` release.
+- Native iPad SwiftUI interface.
+- QEMU ARM64 TCG interpreter runtime.
+- Pocket Linux graphical desktop: X.Org, Matchbox desktop/window manager/panel, XTerm, XCalc, XClock and Midnight Commander.
+- QEMU virtio GPU and virtio input devices.
+- Local VNC framebuffer viewer embedded in SwiftUI, with touch pointer and text keyboard input.
+- Serial console for boot diagnostics and command-line access.
+- GitHub Actions pipeline for building and boot-testing the guest and packaging the iPad IPA.
 
-## Important runtime constraints
+## Graphics path
 
-- The first guest target is ARM64 on QEMU's `virt` machine.
-- The first UI is a serial terminal, not a graphical Linux desktop.
-- TCI is an interpreter and will be slower than JIT or hardware-assisted virtualization.
-- iOS QEMU is single-instance per app process; after stopping a VM, restart Pocket Emulator before booting another.
-- An unsigned IPA must be signed through a compatible sideloading workflow before normal installation on a stock iPad.
+Linux X.Org renders to the QEMU virtio GPU. QEMU exposes the display through a loopback-only VNC server. The SwiftUI app speaks RFB 3.8, requests raw framebuffer updates and renders them as an iPad image. Pointer and keyboard events are sent back to QEMU.
+
+The guest desktop is lightweight and uses software rendering. It is not a GNOME or KDE workstation. Graphical framebuffer output is not considered verified until the guest image has built and the QEMU display path has passed the automated and on-device tests.
 
 ## Build and release
 
-Push to `main` or run the workflow manually. CI builds and boot-tests Pocket Linux, builds the native iOS app, embeds the QEMU TCI runtime and its required frameworks, packages `PocketEmulator.ipa`, and replaces the IPA and guest archive in the rolling GitHub release.
+Push to `main` or run the workflow manually. CI builds Pocket Linux, checks the virtio graphics/input kernel options, boots the guest under QEMU, builds the native iOS app, embeds the QEMU TCI runtime and publishes a rolling release after all jobs pass.
 
-## Repository layout
+## Limitations
 
-- `PocketEmulator/`: SwiftUI app, QEMU C bridge and runtime controller.
-- `linux/`: Pocket Linux guest identity and root filesystem overlay.
-- `Vendor/QEMU/source`: pinned QEMU source submodule.
-- `Scripts/`: QEMU framework packaging.
-- `.github/workflows/release.yml`: reproducible build and release pipeline.
+- QEMU TCI is interpreted and slower than JIT or hardware-assisted virtualization.
+- One QEMU VM can be started per app process; restart Pocket Emulator to boot again after stopping.
+- The IPA is unsigned and must be signed using a compatible installation workflow before installing on a stock iPad.
+- The initial desktop is X11/Matchbox with a focused set of applications. More desktop apps and accelerated 3D can be added later.
 
-The QEMU framework is the only runtime component taken from the upstream iOS TCI distribution; no UTM app interface or VM manager is embedded.
+## Repository
+
+- `PocketEmulator/`: SwiftUI app, QEMU bridge, VNC client and desktop view.
+- `linux/rootfs-overlay/`: Pocket Linux desktop startup and configuration.
+- `linux/desktop.fragment`: Linux virtio display/input kernel options.
+- `.github/workflows/release.yml`: guest and iOS build pipeline.
