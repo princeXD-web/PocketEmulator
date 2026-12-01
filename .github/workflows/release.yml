@@ -1,0 +1,145 @@
+name: Build Pocket Emulator and Pocket Linux
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pocket-release
+  cancel-in-progress: false
+
+jobs:
+  build-ios:
+    name: Build unsigned iPad IPA
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned app
+        run: |
+          xcodebuild \
+            -project PocketEmulator.xcodeproj \
+            -scheme PocketEmulator \
+            -sdk iphoneos \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/Pocket Emulator.app"
+          test -d "$APP"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          ditto "$APP" "$RUNNER_TEMP/ipa/Payload/Pocket Emulator.app"
+          cd "$RUNNER_TEMP/ipa"
+          ditto -c -k --sequesterRsrc --keepParent Payload "$GITHUB_WORKSPACE/PocketEmulator.ipa"
+          unzip -t "$GITHUB_WORKSPACE/PocketEmulator.ipa"
+
+      - name: Upload IPA build
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocket-emulator-unsigned-ipa
+          path: PocketEmulator.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+  build-linux:
+    name: Build Pocket Linux ARM64 guest
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Buildroot dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bc bison flex libssl-dev libncurses-dev             rsync cpio unzip file wget git python3
+
+      - name: Build ARM64 guest
+        run: |
+          git clone --depth 1 https://github.com/buildroot/buildroot.git "$RUNNER_TEMP/buildroot"
+          cd "$RUNNER_TEMP/buildroot"
+          make qemu_aarch64_virt_defconfig
+          mkdir -p board/pocket/rootfs-overlay
+          cp -R "$GITHUB_WORKSPACE/linux/rootfs-overlay/." board/pocket/rootfs-overlay/
+          sed -i '/^BR2_ROOTFS_OVERLAY=/d' .config
+          echo 'BR2_ROOTFS_OVERLAY="board/pocket/rootfs-overlay"' >> .config
+          make olddefconfig
+          make -j"$(nproc)"
+          test -s output/images/Image
+          test -s output/images/rootfs.ext2
+          mkdir -p "$GITHUB_WORKSPACE/dist/PocketLinux"
+          cp output/images/Image "$GITHUB_WORKSPACE/dist/PocketLinux/Image"
+          cp output/images/rootfs.ext2 "$GITHUB_WORKSPACE/dist/PocketLinux/rootfs.ext2"
+          cat > "$GITHUB_WORKSPACE/dist/PocketLinux/README.txt" <<'EOF'
+          Pocket Linux 0.1 — AArch64 QEMU guest
+
+          Machine: QEMU virt
+          Kernel: Image
+          Root filesystem: rootfs.ext2 (attach as a virtual block device)
+
+          This is a kernel + rootfs guest bundle, not a bootable ISO.
+          It requires an AArch64 QEMU runtime configured for the virt machine.
+          EOF
+          cd "$GITHUB_WORKSPACE/dist"
+          tar -czf "$GITHUB_WORKSPACE/PocketLinux-ARM64.tar.gz" PocketLinux
+
+      - name: Upload Linux guest build
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocket-linux-arm64-guest
+          path: PocketLinux-ARM64.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-release:
+    name: Publish rolling release
+    needs: [build-ios, build-linux]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download IPA
+        uses: actions/download-artifact@v4
+        with:
+          name: pocket-emulator-unsigned-ipa
+          path: dist
+
+      - name: Download Linux guest
+        uses: actions/download-artifact@v4
+        with:
+          name: pocket-linux-arm64-guest
+          path: dist
+
+      - name: Create or update latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="pocket-latest"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "Pocket Emulator — Latest" \
+              --notes "Rolling build from main. Assets are replaced on each successful main-branch build."
+          fi
+          gh release edit "$TAG" \
+            --title "Pocket Emulator — Latest" \
+            --notes "Latest successful build from main. The unsigned IPA and Pocket Linux guest bundle are replaced on each successful build." \
+            --target "$GITHUB_SHA"
+          gh release upload "$TAG" \
+            dist/PocketEmulator.ipa \
+            dist/PocketLinux-ARM64.tar.gz \
+            --clobber
+          gh release view "$TAG" --json url,assets

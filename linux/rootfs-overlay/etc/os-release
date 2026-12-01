@@ -1,0 +1,7 @@
+NAME="Pocket Linux"
+ID=pocketlinux
+PRETTY_NAME="Pocket Linux 0.1 (ARM64)"
+VERSION="0.1"
+VERSION_ID="0.1"
+ID_LIKE=buildroot
+HOME_URL="https://github.com/princeXD-web/PocketEmulator"
