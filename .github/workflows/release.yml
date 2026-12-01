@@ -181,23 +181,19 @@ jobs:
           name: pocket-linux-arm64-guest
           path: dist
 
-      - name: Create or update latest release
+      - name: Replace rolling release with latest build
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           TAG="pocket-latest"
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" \
-              --title "Pocket Emulator — Latest" \
-              --notes "Rolling QEMU TCI build from main. Assets are replaced after each successful build."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release delete "$TAG" --yes
           fi
-          gh release edit "$TAG" \
-            --title "Pocket Emulator — Latest" \
-            --notes "Latest successful main build. Native unsigned SwiftUI IPA with QEMU TCI runtime and Pocket Linux ARM64 guest." \
-            --target "$GITHUB_SHA"
-          gh release upload "$TAG" \
+          gh release create "$TAG" \
             dist/PocketEmulator.ipa \
             dist/PocketLinux-ARM64.tar.gz \
-            --clobber
+            --target "$GITHUB_SHA" \
+            --title "Pocket Emulator — Latest" \
+            --notes "Latest successful main build. Native unsigned SwiftUI IPA with the QEMU ARM64 TCI engine and Pocket Linux ARM64 guest. The previous rolling release and IPA are replaced on each successful build."
           gh release view "$TAG" --json url,assets
