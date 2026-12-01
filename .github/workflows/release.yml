@@ -37,6 +37,7 @@ jobs:
           echo 'BR2_ROOTFS_OVERLAY="board/pocket/rootfs-overlay"' >> .config
           cat >> .config <<EOF
           BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_EUDEV=y
+          BR2_ENABLE_LOCALE=y
           BR2_PACKAGE_XORG7=y
           BR2_PACKAGE_XSERVER_XORG_SERVER=y
           BR2_PACKAGE_XSERVER_XORG_SERVER_MODULAR=y
@@ -93,11 +94,11 @@ jobs:
           QEMU_PID=$!
           cleanup() { kill "$QEMU_PID" 2>/dev/null || true; wait "$QEMU_PID" 2>/dev/null || true; }
           trap cleanup EXIT
-          # Wait for the guest itself to boot and run its graphical-session init script.
+          # Wait until X has actually launched and called the desktop session.
           BOOT_READY=0
-          for attempt in $(seq 1 90); do
+          for attempt in $(seq 1 120); do
             if grep -q "Linux version" "$RUNNER_TEMP/pocket-linux-boot.log" && \
-               grep -q "Pocket Linux graphical desktop startup requested" "$RUNNER_TEMP/pocket-linux-boot.log"; then
+               grep -q "Pocket Linux X session started" "$RUNNER_TEMP/pocket-linux-boot.log"; then
               BOOT_READY=1
               break
             fi
@@ -106,27 +107,45 @@ jobs:
           done
           if [ "$BOOT_READY" -ne 1 ]; then
             cat "$RUNNER_TEMP/pocket-linux-boot.log"
-            echo "Pocket Linux did not reach the graphical desktop startup stage."
+            echo "Pocket Linux did not start its X desktop session."
             exit 1
           fi
-          echo "Pocket Linux kernel and graphical-session startup verified."
+          echo "Pocket Linux kernel and X session startup verified."
 
-          # Complete an RFB handshake; a listening TCP port alone is not enough.
+          # Complete RFB 3.8 security and ServerInit negotiation, not just TCP connect.
           python3 - <<'PY'
-          import socket
+          import socket, struct
+          def recv_exact(sock, size):
+              data = bytearray()
+              while len(data) < size:
+                  chunk = sock.recv(size - len(data))
+                  if not chunk:
+                      raise SystemExit("VNC server closed during RFB negotiation")
+                  data.extend(chunk)
+              return bytes(data)
           with socket.create_connection(("127.0.0.1", 5905), timeout=5) as s:
               s.settimeout(5)
-              version = s.recv(12)
+              version = recv_exact(s, 12)
               if not version.startswith(b"RFB "):
                   raise SystemExit(f"Invalid VNC server greeting: {version!r}")
               s.sendall(b"RFB 003.008\\n")
-              count = s.recv(1)
-              if len(count) != 1 or count[0] == 0:
+              count = recv_exact(s, 1)[0]
+              if count == 0:
                   raise SystemExit("VNC server offered no security types")
-              types = s.recv(count[0])
-              if len(types) != count[0] or 1 not in types:
+              types = recv_exact(s, count)
+              if 1 not in types:
                   raise SystemExit(f"VNC no-auth mode unavailable: {types!r}")
-          print("QEMU VNC RFB 3.8 handshake verified.")
+              s.sendall(b"\\x01")
+              if struct.unpack(">I", recv_exact(s, 4))[0] != 0:
+                  raise SystemExit("VNC security negotiation failed")
+              s.sendall(b"\\x01")
+              header = recv_exact(s, 24)
+              width, height = struct.unpack(">HH", header[:4])
+              name_length = struct.unpack(">I", header[20:24])[0]
+              if not width or not height or name_length > 4096:
+                  raise SystemExit("VNC returned invalid framebuffer metadata")
+              recv_exact(s, name_length)
+              print(f"QEMU RFB framebuffer verified: {width}x{height}")
           PY
 
       - name: Package Pocket Linux guest

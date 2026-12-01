@@ -16,7 +16,7 @@ Pocket Emulator is a native SwiftUI iPad application running a dedicated Pocket 
 
 Linux X.Org renders to the QEMU virtio GPU. QEMU exposes the display through a loopback-only VNC server. The SwiftUI app speaks RFB 3.8, requests raw framebuffer updates and renders them as an iPad image. Pointer and keyboard events are sent back to QEMU.
 
-The guest desktop is lightweight and uses software rendering. It is not a GNOME or KDE workstation. Graphical framebuffer output is not considered verified until the guest image has built and the QEMU display path has passed the automated and on-device tests.
+The guest desktop is lightweight and uses software rendering. It is not a GNOME or KDE workstation. Graphical framebuffer output is not considered verified until the guest image has built, the X session and RFB framebuffer checks pass in CI, and the app has been tested on an iPad.
 
 ## Build and release
 

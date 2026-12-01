@@ -1,6 +1,8 @@
 #!/bin/sh
 export DISPLAY=:0
 export XDG_DATA_DIRS=/usr/share:/usr/local/share
+# Reaching this script means Xorg accepted the desktop session.
+echo "Pocket Linux X session started" > /dev/ttyAMA0 2>/dev/null || true
 
 xsetroot -solid "#172033"
 
