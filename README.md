@@ -1,50 +1,34 @@
 # Pocket Emulator
 
-Pocket Emulator is a native SwiftUI iPad application that launches the QEMU ARM64 system emulator directly and boots its bundled Pocket Linux guest.
+Pocket Emulator is a native SwiftUI iPad application that runs the dedicated Pocket Linux ARM64 guest using the QEMU system emulator directly.
 
-## Current implementation
+## What is included
 
 - Native SwiftUI iPad interface (no web app).
-- Direct QEMU shared-library launch through a small C bridge.
-- ARM64 `virt` machine with TCG threaded-interpreter (TCI) execution.
-- Bundled Pocket Linux kernel and Buildroot ext2 root filesystem.
-- Serial console with keyboard input.
-- GitHub Actions builds an unsigned IPA and Pocket Linux guest bundle.
-- Successful builds update one rolling GitHub release, replacing the previous IPA asset.
+- QEMU ARM64 system-emulation engine using the TCG interpreter (TCI) for iPadOS.
+- In-process QEMU execution on a dedicated pthread; iOS does not permit launching arbitrary child processes for this workload.
+- Bundled Pocket Linux kernel and ext2 root filesystem.
+- Interactive serial console and QEMU monitor shutdown.
+- GitHub Actions builds an unsigned IPA and the guest bundle, then updates the rolling `pocket-latest` release.
 
-Pocket Emulator does **not** use the UTM application or UTM frontend. The iOS-compatible QEMU engine is compiled from the pinned QEMU iOS port; the workflow uses an upstream TCI framework package as the prebuilt iOS runtime input and extracts only the QEMU framework dependency closure.
+## Important runtime constraints
+
+- The first guest target is ARM64 on QEMU's `virt` machine.
+- The first UI is a serial terminal, not a graphical Linux desktop.
+- TCI is an interpreter and will be slower than JIT or hardware-assisted virtualization.
+- iOS QEMU is single-instance per app process; after stopping a VM, restart Pocket Emulator before booting another.
+- An unsigned IPA must be signed through a compatible sideloading workflow before normal installation on a stock iPad.
+
+## Build and release
+
+Push to `main` or run the workflow manually. CI builds and boot-tests Pocket Linux, builds the native iOS app, embeds the QEMU TCI runtime and its required frameworks, packages `PocketEmulator.ipa`, and replaces the IPA and guest archive in the rolling GitHub release.
 
 ## Repository layout
 
-- `PocketEmulator/`: SwiftUI application and C/QEMU bridge.
+- `PocketEmulator/`: SwiftUI app, QEMU C bridge and runtime controller.
+- `linux/`: Pocket Linux guest identity and root filesystem overlay.
 - `Vendor/QEMU/source`: pinned QEMU source submodule.
-- `Vendor/QEMU/README.md`: engine version and iOS build details.
-- `linux/`: Pocket Linux Buildroot overlay.
-- `Scripts/`: packaging and QEMU dependency collection.
-- `.github/workflows/release.yml`: Linux guest, iOS IPA and rolling release pipeline.
+- `Scripts/`: QEMU framework packaging.
+- `.github/workflows/release.yml`: reproducible build and release pipeline.
 
-## Build constraints
-
-An unsigned IPA is a build artifact, not an installable app by itself. It must be signed with a valid provisioning profile or a compatible sideloading workflow before iPadOS will install it.
-
-The first runtime milestone is serial-console boot. A GUI framebuffer, persistent writable disk copy, snapshots and advanced input/display support remain follow-on work. TCI avoids requiring JIT but is slower than hardware-assisted virtualization.
-
-## Build on macOS
-
-```sh
-brew install xcodegen
-xcodegen generate
-xcodebuild -project PocketEmulator.xcodeproj -scheme PocketEmulator \
-  -sdk iphoneos -configuration Release -destination 'generic/platform=iOS' \
-  CODE_SIGNING_ALLOWED=NO build
-```
-
-The GitHub Actions workflow also downloads the Pocket Linux image and collects the QEMU iOS TCI framework dependencies before packaging the IPA.
-
-## Releases
-
-Each successful push to `main` updates the rolling release `pocket-latest`. The assets are `PocketEmulator.ipa` and `PocketLinux-ARM64.tar.gz`. The IPA is replaced using `gh release upload --clobber`.
-
-## Third-party licensing
-
-QEMU and Buildroot are separate upstream projects with their own licenses. See the pinned QEMU source submodule and the Buildroot upstream repository for complete notices and source code.
+The QEMU framework is the only runtime component taken from the upstream iOS TCI distribution; no UTM app interface or VM manager is embedded.
