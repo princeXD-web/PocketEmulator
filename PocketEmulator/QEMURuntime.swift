@@ -52,7 +52,7 @@ final class QEMURuntime: ObservableObject {
                 "-kernel", kernelURL.path,
                 "-drive", "if=none,file=\(diskURL.path),format=raw,id=pocketdisk",
                 "-device", "virtio-blk-device,drive=pocketdisk",
-                "-append", "console=ttyAMA0 root=/dev/vda rw",
+                "-append", "console=ttyAMA0 root=/dev/vda rw rootwait",
                 "-display", "none",
                 "-no-reboot"
             ]
