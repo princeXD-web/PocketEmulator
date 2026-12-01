@@ -1,4 +1,6 @@
 import Foundation
+import Combine
+import CoreGraphics
 import Network
 import UIKit
 
@@ -251,7 +253,7 @@ final class VNCClient: ObservableObject {
                                     bitsPerComponent: 8, bitsPerPixel: 32,
                                     bytesPerRow: width * 4,
                                     space: CGColorSpaceCreateDeviceRGB(),
-                                    bitmapInfo: CGBitmapInfo.byteOrder32Little.union(.premultipliedFirst),
+                                    bitmapInfo: CGBitmapInfo.byteOrder32Little.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)),
                                     provider: provider, decode: nil,
                                     shouldInterpolate: false, intent: .defaultIntent) else { return }
         let frame = UIImage(cgImage: cgImage)
