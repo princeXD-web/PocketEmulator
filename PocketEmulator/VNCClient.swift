@@ -290,7 +290,8 @@ final class VNCClient: ObservableObject {
         guard width > 0, height > 0 else { return }
         let w = UInt16(width)
         let h = UInt16(height)
-        send(Data([3, incremental ? 1 : 0, 0, 0, 0,
+        // RFB FramebufferUpdateRequest: type, incremental, x(2), y(2), width(2), height(2).
+        send(Data([3, incremental ? 1 : 0, 0, 0, 0, 0,
                    UInt8(w >> 8), UInt8(w & 255),
                    UInt8(h >> 8), UInt8(h & 255)]))
     }
