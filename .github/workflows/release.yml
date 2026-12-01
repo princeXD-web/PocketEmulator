@@ -128,17 +128,17 @@ jobs:
               version = recv_exact(s, 12)
               if not version.startswith(b"RFB "):
                   raise SystemExit(f"Invalid VNC server greeting: {version!r}")
-              s.sendall(b"RFB 003.008\\n")
+              s.sendall(b"RFB 003.008\n")
               count = recv_exact(s, 1)[0]
               if count == 0:
                   raise SystemExit("VNC server offered no security types")
               types = recv_exact(s, count)
               if 1 not in types:
                   raise SystemExit(f"VNC no-auth mode unavailable: {types!r}")
-              s.sendall(b"\\x01")
+              s.sendall(b"\x01")
               if struct.unpack(">I", recv_exact(s, 4))[0] != 0:
                   raise SystemExit("VNC security negotiation failed")
-              s.sendall(b"\\x01")
+              s.sendall(b"\x01")
               header = recv_exact(s, 24)
               width, height = struct.unpack(">HH", header[:4])
               name_length = struct.unpack(">I", header[20:24])[0]
