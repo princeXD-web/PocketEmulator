@@ -48,6 +48,7 @@ jobs:
           BR2_PACKAGE_XTERM=y
           BR2_PACKAGE_XAPP_XCLOCK=y
           BR2_PACKAGE_XAPP_XCALC=y
+          BR2_PACKAGE_XAPP_XSETROOT=y
           BR2_PACKAGE_MC=y
           BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$GITHUB_WORKSPACE/linux/desktop.fragment"
           EOF
@@ -71,18 +72,39 @@ jobs:
           This is a minimal console guest, not a bootable ISO.
           EOF
 
-      - name: Boot-test guest under QEMU
+      - name: Boot-test Linux kernel and VNC graphics
         run: |
-          set +e
-          timeout 25s qemu-system-aarch64 \
-            -machine virt -cpu cortex-a57 -smp 2 -m 512M \
+          set -euo pipefail
+          qemu-system-aarch64 \
+            -machine virt -cpu cortex-a57 -smp 2 -m 768M \
             -kernel dist/PocketLinux/Image \
             -drive if=none,file=dist/PocketLinux/rootfs.ext4,format=raw,id=pocketdisk \
             -device virtio-blk-device,drive=pocketdisk \
+            -device virtio-gpu-pci \
+            -device virtio-keyboard-pci \
+            -device virtio-mouse-pci \
             -append "console=ttyAMA0 root=/dev/vda rw rootwait" \
-            -display none -monitor none -serial stdio -no-reboot \
-            > "$RUNNER_TEMP/pocket-linux-boot.log" 2>&1
-          set -e
+            -display none -vnc 127.0.0.1:5,share=force-shared \
+            -monitor none -serial stdio -no-reboot \
+            > "$RUNNER_TEMP/pocket-linux-boot.log" 2>&1 &
+          QEMU_PID=$!
+          cleanup() { kill "$QEMU_PID" 2>/dev/null || true; wait "$QEMU_PID" 2>/dev/null || true; }
+          trap cleanup EXIT
+          VNC_READY=0
+          for attempt in $(seq 1 35); do
+            if python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",5905),timeout=1); s.close()' 2>/dev/null; then
+              VNC_READY=1
+              break
+            fi
+            if ! kill -0 "$QEMU_PID" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          if [ "$VNC_READY" -ne 1 ]; then
+            cat "$RUNNER_TEMP/pocket-linux-boot.log"
+            echo "QEMU VNC framebuffer did not become available."
+            exit 1
+          fi
+          echo "QEMU VNC framebuffer endpoint verified."
           if ! grep -q "Linux version" "$RUNNER_TEMP/pocket-linux-boot.log"; then
             cat "$RUNNER_TEMP/pocket-linux-boot.log"
             echo "Pocket Linux did not reach the Linux kernel boot banner."
