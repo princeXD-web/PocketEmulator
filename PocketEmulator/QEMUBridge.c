@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -166,8 +167,9 @@ int PEQEMUStart(const char *qemuExecutablePath,
     pthread_mutex_init(&state->mutex, NULL);
     pthread_cond_init(&state->condition, NULL);
 
-    if (pthread_create(&state->thread, NULL, runQEMU, state) != 0) {
-        int savedError = errno ? errno : EAGAIN;
+    int threadResult = pthread_create(&state->thread, NULL, runQEMU, state);
+    if (threadResult != 0) {
+        int savedError = threadResult;
         pthread_cond_destroy(&state->condition);
         pthread_mutex_destroy(&state->mutex);
         freeArguments(state->argv, state->argc);
