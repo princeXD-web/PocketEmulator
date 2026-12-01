@@ -1,0 +1,3 @@
+[submodule "Vendor/QEMU/source"]
+	path = Vendor/QEMU/source
+	url = https://github.com/utmapp/qemu.git

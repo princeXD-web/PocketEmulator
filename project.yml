@@ -12,14 +12,19 @@ settings:
     INFOPLIST_KEY_CFBundleDisplayName: "Pocket Emulator"
     INFOPLIST_KEY_UILaunchScreen_Generation: YES
     CODE_SIGN_STYLE: Manual
+    SWIFT_OBJC_BRIDGING_HEADER: PocketEmulator/PocketEmulator-Bridging-Header.h
+    LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @loader_path/Frameworks"
 targets:
   PocketEmulator:
     type: application
     platform: iOS
     sources:
       - path: PocketEmulator
+    resources:
+      - path: PocketEmulator/Resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.princexd.pocketemulator
         PRODUCT_NAME: "Pocket Emulator"
-        INFOPLIST_KEY_UIUserInterfaceStyle: Automatic
+        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES

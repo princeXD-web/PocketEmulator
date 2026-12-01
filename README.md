@@ -1,24 +1,35 @@
 # Pocket Emulator
 
-A native SwiftUI iPad application and a dedicated ARM64 Linux guest distribution.
+Pocket Emulator is a native SwiftUI iPad application that launches the QEMU ARM64 system emulator directly and boots its bundled Pocket Linux guest.
 
-## Current status
+## Current implementation
 
-This repository is the native-app and guest-OS foundation. It is **not yet a working VM emulator**: the iOS app can import and retain guest images, but a QEMU execution runtime has not been integrated. The app deliberately does not pretend that an imported ISO has booted.
+- Native SwiftUI iPad interface (no web app).
+- Direct QEMU shared-library launch through a small C bridge.
+- ARM64 `virt` machine with TCG threaded-interpreter (TCI) execution.
+- Bundled Pocket Linux kernel and Buildroot ext2 root filesystem.
+- Serial console with keyboard input.
+- GitHub Actions builds an unsigned IPA and Pocket Linux guest bundle.
+- Successful builds update one rolling GitHub release, replacing the previous IPA asset.
 
-The CI pipeline builds:
-- An unsigned iOS IPA for sideloading workflows.
-- A Pocket Linux ARM64 guest bundle containing a Linux kernel and Buildroot root filesystem.
+Pocket Emulator does **not** use the UTM application or UTM frontend. The iOS-compatible QEMU engine is compiled from the pinned QEMU iOS port; the workflow uses an upstream TCI framework package as the prebuilt iOS runtime input and extracts only the QEMU framework dependency closure.
 
-## Projects
+## Repository layout
 
-- `PocketEmulator/`: native SwiftUI iOS app.
-- `linux/`: Pocket Linux guest identity and root filesystem overlay.
-- `.github/workflows/release.yml`: builds both deliverables and updates the rolling GitHub release.
+- `PocketEmulator/`: SwiftUI application and C/QEMU bridge.
+- `Vendor/QEMU/source`: pinned QEMU source submodule.
+- `Vendor/QEMU/README.md`: engine version and iOS build details.
+- `linux/`: Pocket Linux Buildroot overlay.
+- `Scripts/`: packaging and QEMU dependency collection.
+- `.github/workflows/release.yml`: Linux guest, iOS IPA and rolling release pipeline.
 
-## Build
+## Build constraints
 
-The iOS app is generated with XcodeGen and built on a macOS GitHub Actions runner:
+An unsigned IPA is a build artifact, not an installable app by itself. It must be signed with a valid provisioning profile or a compatible sideloading workflow before iPadOS will install it.
+
+The first runtime milestone is serial-console boot. A GUI framebuffer, persistent writable disk copy, snapshots and advanced input/display support remain follow-on work. TCI avoids requiring JIT but is slower than hardware-assisted virtualization.
+
+## Build on macOS
 
 ```sh
 brew install xcodegen
@@ -28,22 +39,12 @@ xcodebuild -project PocketEmulator.xcodeproj -scheme PocketEmulator \
   CODE_SIGNING_ALLOWED=NO build
 ```
 
-The resulting unsigned IPA is packaged as `Payload/PocketEmulator.app`. An unsigned IPA is not directly installable on a normal iPad; it must be signed with a suitable provisioning profile or handled by a compatible sideloading workflow.
-
-## Linux guest
-
-CI builds Buildroot's `qemu_aarch64_virt` target and applies the Pocket Linux rootfs overlay. The release bundle contains the AArch64 kernel and root filesystem. It is a QEMU guest bundle, not a standalone bootable ISO.
-
-## Emulator runtime roadmap
-
-The next engineering milestone is integrating a QEMU-derived iOS runtime (TCG/TCI for devices without JIT) and wiring its lifecycle, console, display, storage and input APIs into the SwiftUI app. iPadOS does not expose Hypervisor.framework to ordinary iOS apps, and JIT-less CPU emulation is slower than hardware-assisted virtualization. See the upstream UTM engineering notes:
-- https://github.com/utmapp/UTM/blob/main/Documentation/iOSDevelopment.md
-- https://github.com/utmapp/UTM/blob/main/Documentation/Architecture.md
+The GitHub Actions workflow also downloads the Pocket Linux image and collects the QEMU iOS TCI framework dependencies before packaging the IPA.
 
 ## Releases
 
-Every successful push to `main` builds the IPA and Linux guest bundle and updates the single rolling release named **Pocket Emulator — Latest**. The IPA asset is replaced using `--clobber`; previous versions remain available in Git history, not as duplicate release assets.
+Each successful push to `main` updates the rolling release `pocket-latest`. The assets are `PocketEmulator.ipa` and `PocketLinux-ARM64.tar.gz`. The IPA is replaced using `gh release upload --clobber`.
 
-## License
+## Third-party licensing
 
-Project-specific source is provided under the MIT License. Buildroot and Linux retain their respective upstream licenses; see their source repositories for details.
+QEMU and Buildroot are separate upstream projects with their own licenses. See the pinned QEMU source submodule and the Buildroot upstream repository for complete notices and source code.

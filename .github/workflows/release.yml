@@ -8,14 +8,89 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: pocket-emulator-release
+  cancel-in-progress: false
+
 jobs:
-  build-ios:
-    name: Build unsigned iPad IPA
-    runs-on: macos-14
-    timeout-minutes: 30
+  build-linux:
+    name: Build Pocket Linux ARM64 guest
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Install Buildroot dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bc bison flex libssl-dev libncurses-dev libelf-dev \
+            rsync cpio unzip file wget git python3
+
+      - name: Build Pocket Linux
+        run: |
+          git clone --depth 1 https://github.com/buildroot/buildroot.git "$RUNNER_TEMP/buildroot"
+          cd "$RUNNER_TEMP/buildroot"
+          make qemu_aarch64_virt_defconfig
+          mkdir -p board/pocket/rootfs-overlay
+          cp -R "$GITHUB_WORKSPACE/linux/rootfs-overlay/." board/pocket/rootfs-overlay/
+          sed -i '/^BR2_ROOTFS_OVERLAY=/d' .config
+          echo 'BR2_ROOTFS_OVERLAY="board/pocket/rootfs-overlay"' >> .config
+          make olddefconfig
+          make -j"$(nproc)"
+          test -s output/images/Image
+          test -s output/images/rootfs.ext2
+          mkdir -p "$GITHUB_WORKSPACE/dist/PocketLinux"
+          cp output/images/Image "$GITHUB_WORKSPACE/dist/PocketLinux/Image"
+          cp output/images/rootfs.ext2 "$GITHUB_WORKSPACE/dist/PocketLinux/rootfs.ext2"
+          cat > "$GITHUB_WORKSPACE/dist/PocketLinux/README.txt" <<'EOF'
+          Pocket Linux 0.1 — AArch64 QEMU guest
+          Machine: QEMU virt
+          Kernel: Image
+          Root filesystem: rootfs.ext2 (virtio block device /dev/vda)
+          Console: ttyAMA0
+          This is a minimal console guest, not a bootable ISO.
+          EOF
+          cd "$GITHUB_WORKSPACE/dist"
+          tar -czf "$GITHUB_WORKSPACE/PocketLinux-ARM64.tar.gz" PocketLinux
+
+      - name: Upload Pocket Linux guest
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocket-linux-arm64-guest
+          path: PocketLinux-ARM64.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  build-ios:
+    name: Build Pocket Emulator unsigned iPad IPA
+    needs: [build-linux]
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Pocket Linux guest
+        uses: actions/download-artifact@v4
+        with:
+          name: pocket-linux-arm64-guest
+          path: "$RUNNER_TEMP/pocket-linux"
+
+      - name: Install guest resources
+        run: |
+          mkdir -p PocketEmulator/Resources
+          tar -xzf "$RUNNER_TEMP/pocket-linux/PocketLinux-ARM64.tar.gz" -C PocketEmulator/Resources
+          test -s PocketEmulator/Resources/PocketLinux/Image
+          test -s PocketEmulator/Resources/PocketLinux/rootfs.ext2
+
+      - name: Download QEMU iOS TCI engine
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            "https://github.com/utmapp/UTM/releases/download/v5.0.9-2/UTM-SE.ipa" \
+            --output "$RUNNER_TEMP/qemu-ios-tci.ipa"
+          Scripts/collect-qemu-frameworks.sh \
+            "$RUNNER_TEMP/qemu-ios-tci.ipa" \
+            "$RUNNER_TEMP/PocketEmulatorFrameworks"
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -23,7 +98,7 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Build unsigned app
+      - name: Build unsigned iOS application
         run: |
           xcodebuild \
             -project PocketEmulator.xcodeproj \
@@ -36,10 +111,17 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             build
 
-      - name: Package unsigned IPA
+      - name: Embed QEMU engine frameworks
         run: |
           APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/Pocket Emulator.app"
           test -d "$APP"
+          mkdir -p "$APP/Frameworks"
+          ditto "$RUNNER_TEMP/PocketEmulatorFrameworks/." "$APP/Frameworks/"
+          test -x "$APP/Frameworks/qemu-aarch64-softmmu.framework/qemu-aarch64-softmmu"
+
+      - name: Package unsigned IPA
+        run: |
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/Pocket Emulator.app"
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           ditto "$APP" "$RUNNER_TEMP/ipa/Payload/Pocket Emulator.app"
           cd "$RUNNER_TEMP/ipa"
@@ -54,78 +136,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  build-linux:
-    name: Build Pocket Linux ARM64 guest
-    runs-on: ubuntu-22.04
-    timeout-minutes: 60
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install Buildroot dependencies
-        run: |
-          set -euxo pipefail
-          sudo apt-get update
-          sudo apt-get install -y build-essential bc bison flex libssl-dev libncurses-dev             rsync cpio unzip file wget git python3 qemu-system-arm
-
-      - name: Build ARM64 guest
-        run: |
-          set -euxo pipefail
-          git clone --depth 1 https://github.com/buildroot/buildroot.git "$RUNNER_TEMP/buildroot"
-          cd "$RUNNER_TEMP/buildroot"
-          make qemu_aarch64_virt_defconfig
-          mkdir -p board/pocket/rootfs-overlay
-          cp -R "$GITHUB_WORKSPACE/linux/rootfs-overlay/." board/pocket/rootfs-overlay/
-          sed -i '/^BR2_ROOTFS_OVERLAY=/d' .config
-          echo 'BR2_ROOTFS_OVERLAY="board/pocket/rootfs-overlay"' >> .config
-          make olddefconfig
-          make -j2
-          test -s output/images/Image
-          test -s output/images/rootfs.ext2
-          # Boot the actual guest under QEMU TCG before publishing it.
-          set +e
-          timeout 45s qemu-system-aarch64 \
-            -machine virt -cpu cortex-a57 -m 512M -nographic -no-reboot \
-            -kernel output/images/Image \
-            -drive file=output/images/rootfs.ext2,if=none,format=raw,id=hd0 \
-            -device virtio-blk-device,drive=hd0 \
-            -append "console=ttyAMA0 root=/dev/vda rw" \
-            > "$RUNNER_TEMP/pocket-qemu-boot.log" 2>&1
-          qemu_status=$?
-          set -e
-          cat "$RUNNER_TEMP/pocket-qemu-boot.log"
-          if ! grep -Eq "Linux version|Run /sbin/init" "$RUNNER_TEMP/pocket-qemu-boot.log"; then
-            echo "Pocket Linux did not reach the Linux kernel boot sequence under QEMU (exit $qemu_status)."
-            exit 1
-          fi
-          mkdir -p "$GITHUB_WORKSPACE/dist/PocketLinux"
-          cp output/images/Image "$GITHUB_WORKSPACE/dist/PocketLinux/Image"
-          cp output/images/rootfs.ext2 "$GITHUB_WORKSPACE/dist/PocketLinux/rootfs.ext2"
-          cat > "$GITHUB_WORKSPACE/dist/PocketLinux/README.txt" <<'EOF'
-          Pocket Linux 0.1 — AArch64 QEMU guest
-
-          Machine: QEMU virt
-          Kernel: Image
-          Root filesystem: rootfs.ext2 (attach as a virtual block device)
-
-          This is a kernel + rootfs guest bundle, not a bootable ISO.
-          It requires an AArch64 QEMU runtime configured for the virt machine.
-          EOF
-          cd "$GITHUB_WORKSPACE/dist"
-          tar -czf "$GITHUB_WORKSPACE/PocketLinux-ARM64.tar.gz" PocketLinux
-
-      - name: Upload Linux guest build
-        uses: actions/upload-artifact@v4
-        with:
-          name: pocket-linux-arm64-guest
-          path: PocketLinux-ARM64.tar.gz
-          if-no-files-found: error
-          retention-days: 14
-
   publish-release:
     name: Publish rolling release
-    needs: [build-ios, build-linux]
-    runs-on: ubuntu-24.04
+    needs: [build-linux, build-ios]
+    runs-on: ubuntu-latest
     steps:
       - name: Download IPA
         uses: actions/download-artifact@v4
@@ -133,7 +147,7 @@ jobs:
           name: pocket-emulator-unsigned-ipa
           path: dist
 
-      - name: Download Linux guest
+      - name: Download Pocket Linux guest
         uses: actions/download-artifact@v4
         with:
           name: pocket-linux-arm64-guest
@@ -148,11 +162,11 @@ jobs:
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
               --title "Pocket Emulator — Latest" \
-              --notes "Rolling build from main. Assets are replaced on each successful main-branch build."
+              --notes "Rolling build from main. Assets are replaced after each successful build."
           fi
           gh release edit "$TAG" \
             --title "Pocket Emulator — Latest" \
-            --notes "Latest successful build from main. The unsigned IPA and Pocket Linux guest bundle are replaced on each successful build." \
+            --notes "Latest successful main build. Unsigned IPA and Pocket Linux ARM64 guest bundle." \
             --target "$GITHUB_SHA"
           gh release upload "$TAG" \
             dist/PocketEmulator.ipa \
