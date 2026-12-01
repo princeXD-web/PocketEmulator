@@ -17,7 +17,7 @@ Pocket Linux is the dedicated ARM64 guest distribution for Pocket Emulator.
 - Input: `virtio-keyboard-pci` and `virtio-mouse-pci`
 - QEMU VNC server: loopback TCP port 5900 only
 - Guest kernel: `Image`
-- Root disk: `rootfs.ext2`
+- Root disk: `rootfs.ext4`
 - Serial console: `ttyAMA0`
 
 The iPad app connects to QEMU's local VNC server and displays the guest framebuffer in SwiftUI. Touch gestures are translated to RFB pointer events; typed text is sent as RFB key events.
