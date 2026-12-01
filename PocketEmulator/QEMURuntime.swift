@@ -5,15 +5,16 @@ import Darwin
 @MainActor
 final class QEMURuntime: ObservableObject {
     @Published private(set) var isRunning = false
-    @Published private(set) var consoleOutput = "Pocket Emulator console\nQEMU ARM64 TCI runtime · Pocket Linux\n\n"
+    @Published private(set) var hasStarted = false
+    @Published private(set) var consoleOutput = "Pocket Emulator · QEMU ARM64 TCI\nPocket Linux guest console\n\n"
     @Published private(set) var lastError: String?
 
-    private var childPID: pid_t = 0
-    private var guestInputFD: Int32 = -1
+    private var serialFD: Int32 = -1
+    private var monitorFD: Int32 = -1
     private var outputSource: DispatchSourceRead?
 
     func bootPocketLinux() {
-        guard !isRunning else { return }
+        guard !hasStarted else { return }
 
         do {
             guard let kernelURL = Bundle.main.url(
@@ -38,7 +39,7 @@ final class QEMURuntime: ObservableObject {
                 .appendingPathComponent("qemu-aarch64-softmmu", isDirectory: false)
 
             guard FileManager.default.fileExists(atPath: qemuURL.path) else {
-                throw RuntimeError.missingResource("QEMU ARM64 engine framework")
+                throw RuntimeError.missingResource("QEMU ARM64 TCI framework")
             }
 
             let arguments = [
@@ -53,16 +54,12 @@ final class QEMURuntime: ObservableObject {
                 "-device", "virtio-blk-device,drive=pocketdisk",
                 "-append", "console=ttyAMA0 root=/dev/vda rw",
                 "-display", "none",
-                "-monitor", "none",
-                "-serial", "stdio",
                 "-no-reboot"
             ]
 
-            var cArguments = arguments.map { strdup($0) }
+            let cArguments = arguments.map { strdup($0) }
             defer {
-                for argument in cArguments {
-                    free(argument)
-                }
+                for argument in cArguments { free(argument) }
             }
 
             let argv = UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>.allocate(capacity: cArguments.count)
@@ -71,107 +68,98 @@ final class QEMURuntime: ObservableObject {
                 argv[index] = cArguments[index]
             }
 
-            var inputFD: Int32 = -1
-            var outputFD: Int32 = -1
-            let process = qemuURL.path.withCString { qemuPath in
-                PEQEMUStart(qemuPath, Int32(cArguments.count), argv, &inputFD, &outputFD)
+            var newSerialFD: Int32 = -1
+            var newMonitorFD: Int32 = -1
+            let result = qemuURL.path.withCString { qemuPath in
+                PEQEMUStart(qemuPath, Int32(cArguments.count), argv, &newSerialFD, &newMonitorFD)
             }
 
-            guard process > 0 else {
+            guard result == 0, newSerialFD >= 0, newMonitorFD >= 0 else {
                 throw RuntimeError.launchFailed(String(cString: strerror(errno)))
             }
 
-            childPID = process
-            guestInputFD = inputFD
+            serialFD = newSerialFD
+            monitorFD = newMonitorFD
+            hasStarted = true
             isRunning = true
             lastError = nil
-            appendConsole("\n[QEMU] Starting Pocket Linux…\n")
+            appendConsole("[Pocket Emulator] QEMU started in-process using the TCI interpreter.\n")
 
+            let fd = serialFD
             let source = DispatchSource.makeReadSource(
-                fileDescriptor: outputFD,
+                fileDescriptor: fd,
                 queue: DispatchQueue.global(qos: .userInitiated)
             )
             source.setEventHandler { [weak self] in
                 var buffer = [UInt8](repeating: 0, count: 4096)
-
                 while true {
-                    let count = read(outputFD, &buffer, buffer.count)
+                    let count = buffer.withUnsafeMutableBytes { bytes in
+                        read(fd, bytes.baseAddress, bytes.count)
+                    }
                     if count > 0 {
                         let text = String(decoding: buffer[0..<count], as: UTF8.self)
-                        Task { @MainActor [weak self] in
-                            self?.appendConsole(text)
-                        }
+                        Task { @MainActor [weak self] in self?.appendConsole(text) }
                         continue
                     }
-
                     if count == 0 {
-                        Task { @MainActor [weak self] in
-                            self?.handleGuestExit()
-                        }
+                        Task { @MainActor [weak self] in self?.handleGuestExit() }
                         return
                     }
-
-                    if errno == EAGAIN || errno == EWOULDBLOCK {
-                        return
-                    }
-                    if errno == EINTR {
-                        continue
-                    }
-
+                    if errno == EINTR { continue }
+                    if errno == EAGAIN || errno == EWOULDBLOCK { return }
                     let message = String(cString: strerror(errno))
                     Task { @MainActor [weak self] in
-                        self?.lastError = "QEMU console read failed: \(message)"
+                        self?.lastError = "Serial console error: \(message)"
                         self?.handleGuestExit()
                     }
                     return
                 }
             }
-            source.setCancelHandler {
-                close(outputFD)
-            }
+            source.setCancelHandler { close(fd) }
             outputSource = source
             source.resume()
         } catch {
             lastError = error.localizedDescription
-            appendConsole("\n[ERROR] \(error.localizedDescription)\n")
+            appendConsole("[ERROR] \(error.localizedDescription)\n")
         }
     }
 
     func sendCommand(_ command: String) {
-        guard isRunning, guestInputFD >= 0 else { return }
+        guard isRunning, serialFD >= 0 else { return }
         let data = Data((command + "\n").utf8)
         data.withUnsafeBytes { bytes in
             guard let baseAddress = bytes.baseAddress else { return }
-            _ = write(guestInputFD, baseAddress, data.count)
+            _ = write(serialFD, baseAddress, data.count)
         }
     }
 
     func stop() {
-        guard childPID > 0 else { return }
-        let process = childPID
-        childPID = 0
-
-        _ = PEQEMUStop(process)
-        if guestInputFD >= 0 {
-            close(guestInputFD)
-            guestInputFD = -1
-        }
+        guard hasStarted else { return }
+        isRunning = false
         outputSource?.cancel()
         outputSource = nil
-        isRunning = false
-        appendConsole("\n[QEMU] Virtual machine stopped.\n")
+
+        if monitorFD >= 0 {
+            _ = PEQEMUStop(monitorFD)
+            close(monitorFD)
+            monitorFD = -1
+        }
+        serialFD = -1
+        appendConsole("\n[Pocket Emulator] QEMU stopped. Restart the app to boot another VM.\n")
     }
 
     private func handleGuestExit() {
-        if guestInputFD >= 0 {
-            close(guestInputFD)
-            guestInputFD = -1
-        }
-        childPID = 0
+        guard isRunning else { return }
+        isRunning = false
         outputSource?.cancel()
         outputSource = nil
-        isRunning = false
-        appendConsole("\n[QEMU] Guest process exited.\n")
+        if monitorFD >= 0 {
+            _ = PEQEMUStop(monitorFD)
+            close(monitorFD)
+            monitorFD = -1
+        }
+        serialFD = -1
+        appendConsole("\n[Pocket Emulator] Guest stopped. Restart the app to boot another VM.\n")
     }
 
     private func appendConsole(_ text: String) {
@@ -190,7 +178,7 @@ final class QEMURuntime: ObservableObject {
             case .missingResource(let name):
                 return "Missing bundled resource: \(name)."
             case .launchFailed(let message):
-                return "Could not start QEMU: \(message)."
+                return "QEMU could not initialize: \(message)."
             }
         }
     }
