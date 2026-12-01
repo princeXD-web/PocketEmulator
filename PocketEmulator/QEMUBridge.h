@@ -1,17 +1,16 @@
 #ifndef POCKET_QEMU_BRIDGE_H
 #define POCKET_QEMU_BRIDGE_H
 
-#include <sys/types.h>
+/// Starts the bundled QEMU system emulator in-process on a dedicated thread.
+/// QEMU receives a serial socket and a human monitor socket automatically.
+/// Returns 0 on success; otherwise returns -1 and sets errno.
+int PEQEMUStart(const char *qemuExecutablePath,
+                int argc,
+                char *const argv[],
+                int *serialFD,
+                int *monitorFD);
 
-/// Starts a QEMU shared-library executable in an isolated child process.
-/// Returns the child PID, or -1 on failure. The parent owns both returned file descriptors.
-pid_t PEQEMUStart(const char *qemuExecutablePath,
-                  int argc,
-                  char *const argv[],
-                  int *parentInputFD,
-                  int *parentOutputFD);
-
-/// Terminates and reaps a QEMU child process.
-int PEQEMUStop(pid_t childPID);
+/// Sends the QEMU monitor "quit" command and waits for its main loop to finish.
+int PEQEMUStop(int monitorFD);
 
 #endif
