@@ -26,9 +26,28 @@ jobs:
           sudo apt-get install -y build-essential bc bison flex libssl-dev libncurses-dev libelf-dev \
             rsync cpio unzip file wget git python3 qemu-system-arm
 
-      - name: Build Pocket Linux
+      - name: Checkout Buildroot
+        id: buildroot
         run: |
           git clone --depth 1 https://github.com/buildroot/buildroot.git "$RUNNER_TEMP/buildroot"
+          echo "commit=$(git -C "$RUNNER_TEMP/buildroot" rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Buildroot downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/buildroot/dl
+          key: pocket-buildroot-dl-${{ runner.os }}-${{ steps.buildroot.outputs.commit }}
+          restore-keys: |
+            pocket-buildroot-dl-${{ runner.os }}-
+
+      - name: Cache Buildroot compiled output
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/buildroot/output
+          key: pocket-buildroot-output-${{ runner.os }}-${{ steps.buildroot.outputs.commit }}-${{ hashFiles('linux/desktop.fragment', 'linux/rootfs-overlay/**') }}
+
+      - name: Build Pocket Linux
+        run: |
           cd "$RUNNER_TEMP/buildroot"
           make qemu_aarch64_virt_defconfig
           mkdir -p board/pocket/rootfs-overlay
@@ -182,7 +201,17 @@ jobs:
           test -s PocketEmulator/Resources/PocketLinux/Image
           test -s PocketEmulator/Resources/PocketLinux/rootfs.ext4
 
-      - name: Download QEMU iOS TCI runtime distribution
+      - name: Cache QEMU iOS TCI runtime distribution
+        id: qemu-runtime-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/qemu-ios-tci-distribution.ipa
+            ${{ runner.temp }}/PocketEmulatorFrameworks
+          key: pocket-qemu-ios-tci-utm-5.0.9-2-${{ runner.os }}
+
+      - name: Download and extract QEMU iOS TCI runtime
+        if: steps.qemu-runtime-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           curl --fail --location --retry 3 \
@@ -197,6 +226,14 @@ jobs:
 
       - name: Generate Xcode project
         run: xcodegen generate
+
+      - name: Cache Xcode derived data
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/DerivedData
+          key: pocket-xcode-derived-${{ runner.os }}-${{ hashFiles('project.yml', 'PocketEmulator/**/*.swift', 'PocketEmulator/**/*.h', 'PocketEmulator/**/*.c') }}
+          restore-keys: |
+            pocket-xcode-derived-${{ runner.os }}-
 
       - name: Build unsigned native iPad app
         run: |
