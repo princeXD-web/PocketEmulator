@@ -1,21 +1,13 @@
 # QEMU engine
 
-Pocket Emulator uses the QEMU system emulator directly. It does not embed or launch the UTM application.
+Pocket Emulator uses the QEMU system emulator directly; no UTM frontend or VM manager is included.
 
-## Pinned QEMU source
-
-- Repository: https://github.com/utmapp/qemu
+- QEMU fork: https://github.com/utmapp/qemu
 - Source tag: `v10.0.12-utm`
 - Pinned commit: `6601422e1fff2da1376faafb1e4c2c5cdb2d8003`
 - Target: `qemu-aarch64-softmmu`
-- iPad execution mode: TCG threaded interpreter (TCI), with no JIT dependency
+- iPad mode: TCG interpreter (TCI), without JIT.
 
-The source is tracked as a Git submodule at `Vendor/QEMU/source`.
+The release workflow obtains the prebuilt iOS TCI QEMU shared framework and its transitive framework dependencies, then embeds only those QEMU runtime frameworks in Pocket Emulator. The app loads QEMU's exported `qemu_init`, `qemu_main_loop` and `qemu_cleanup` symbols directly.
 
-## iOS runtime binary
-
-iPadOS does not expose public Hypervisor.framework virtualization to ordinary third-party apps. Pocket Emulator therefore targets QEMU's iOS TCI build for the first local runtime.
-
-The release workflow extracts only the QEMU ARM64 framework and its transitive dynamic-framework dependencies from the upstream QEMU iOS TCI distribution. It does **not** bundle the UTM app, UTM UI, VM manager, or UTM Swift application code. Pocket Emulator launches the QEMU framework's exported entry point directly through `QEMUBridge.c`.
-
-The runtime source is QEMU; the iOS-host build configuration follows the publicly available QEMU iOS port. The QEMU source and its applicable GPL/LGPL license files are available through the pinned submodule.
+The QEMU source is tracked as a Git submodule at `Vendor/QEMU/source`. Consult the source tree for the applicable QEMU licenses.
