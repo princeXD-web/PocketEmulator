@@ -69,7 +69,10 @@ jobs:
           Kernel: Image
           Root filesystem: rootfs.ext4 (virtio block device /dev/vda)
           Console: ttyAMA0
-          This is a minimal console guest, not a bootable ISO.
+          Desktop: X.Org with Matchbox window manager, desktop and panel
+          Applications: XTerm, Midnight Commander, XCalc and XClock
+          Display: virtio-gpu-pci over local QEMU VNC
+          This is a QEMU guest disk, not a bootable ISO.
           EOF
 
       - name: Boot-test Linux kernel and VNC graphics
@@ -90,27 +93,41 @@ jobs:
           QEMU_PID=$!
           cleanup() { kill "$QEMU_PID" 2>/dev/null || true; wait "$QEMU_PID" 2>/dev/null || true; }
           trap cleanup EXIT
-          VNC_READY=0
-          for attempt in $(seq 1 35); do
-            if python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",5905),timeout=1); s.close()' 2>/dev/null; then
-              VNC_READY=1
+          # Wait for the guest itself to boot and run its graphical-session init script.
+          BOOT_READY=0
+          for attempt in $(seq 1 90); do
+            if grep -q "Linux version" "$RUNNER_TEMP/pocket-linux-boot.log" && \
+               grep -q "Pocket Linux graphical desktop startup requested" "$RUNNER_TEMP/pocket-linux-boot.log"; then
+              BOOT_READY=1
               break
             fi
             if ! kill -0 "$QEMU_PID" 2>/dev/null; then break; fi
             sleep 1
           done
-          if [ "$VNC_READY" -ne 1 ]; then
+          if [ "$BOOT_READY" -ne 1 ]; then
             cat "$RUNNER_TEMP/pocket-linux-boot.log"
-            echo "QEMU VNC framebuffer did not become available."
+            echo "Pocket Linux did not reach the graphical desktop startup stage."
             exit 1
           fi
-          echo "QEMU VNC framebuffer endpoint verified."
-          if ! grep -q "Linux version" "$RUNNER_TEMP/pocket-linux-boot.log"; then
-            cat "$RUNNER_TEMP/pocket-linux-boot.log"
-            echo "Pocket Linux did not reach the Linux kernel boot banner."
-            exit 1
-          fi
-          echo "Pocket Linux kernel boot banner verified."
+          echo "Pocket Linux kernel and graphical-session startup verified."
+
+          # Complete an RFB handshake; a listening TCP port alone is not enough.
+          python3 - <<'PY'
+          import socket
+          with socket.create_connection(("127.0.0.1", 5905), timeout=5) as s:
+              s.settimeout(5)
+              version = s.recv(12)
+              if not version.startswith(b"RFB "):
+                  raise SystemExit(f"Invalid VNC server greeting: {version!r}")
+              s.sendall(b"RFB 003.008\\n")
+              count = s.recv(1)
+              if len(count) != 1 or count[0] == 0:
+                  raise SystemExit("VNC server offered no security types")
+              types = s.recv(count[0])
+              if len(types) != count[0] or 1 not in types:
+                  raise SystemExit(f"VNC no-auth mode unavailable: {types!r}")
+          print("QEMU VNC RFB 3.8 handshake verified.")
+          PY
 
       - name: Package Pocket Linux guest
         run: |
