@@ -115,7 +115,7 @@ jobs:
           trap cleanup EXIT
           # Wait until X has actually launched and called the desktop session.
           BOOT_READY=0
-          for attempt in $(seq 1 120); do
+          for attempt in $(seq 1 300); do
             if grep -q "Linux version" "$RUNNER_TEMP/pocket-linux-boot.log" && \
                grep -q "Pocket Linux X session started" "$RUNNER_TEMP/pocket-linux-boot.log"; then
               BOOT_READY=1

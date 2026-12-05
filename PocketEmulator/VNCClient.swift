@@ -69,14 +69,14 @@ final class VNCClient: ObservableObject {
         connected = false
         connection?.cancel()
         connection = nil
-        guard retryCount < 20 else {
+        guard retryCount < 180 else {
             fail("Could not connect to the Linux desktop. Check that the guest X session started.")
             return
         }
         retryCount += 1
         setStatus(message)
         queue.asyncAfter(deadline: .now() + 2) { [weak self] in
-            guard let self, self.retryCount < 20 else { return }
+            guard let self, self.retryCount < 180 else { return }
             self.openConnection()
         }
     }
